@@ -1,222 +1,144 @@
-import React, { useState, useEffect } from 'react';
-import axios from 'axios';
-import moment from 'moment';
-import { Line } from 'react-chartjs-2';
-import { Sparklines, SparklinesLine, SparklinesSpots } from 'react-sparklines';
+import { useEffect, useState } from 'react';
+import { FiArrowUpRight, FiArrowDownRight } from 'react-icons/fi';
+import {
+  AreaChart, Area, ResponsiveContainer, PieChart, Pie, Cell, Tooltip,
+} from 'recharts';
+import api from '../lib/api';
+import { Card, Badge, EmptyState } from '../components/ui';
+import { StatCardSkeleton, ChartSkeleton } from '../components/Skeletons';
+import { formatCurrency, formatNumber } from '../lib/format';
 
-const CryptoTracker = () => {
-  const [cryptoData, setCryptoData] = useState([]);
-  const [selectedCrypto, setSelectedCrypto] = useState('bitcoin');
-  const [coinChartData, setCoinChartData] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [conversionValue, setConversionValue] = useState('');
-  const [conversionResult, setConversionResult] = useState('');
+const PIE_COLORS = ['#22d3ee', '#3b82f6', '#8b5cf6', '#f472b6', '#34d399', '#fbbf24'];
 
-  const generateRandomData = () => {
-    const data = [];
-    for (let i = 0; i < 10; i++) {
-      data.push(Math.round(Math.random() * 100));
-    }
-    return data;
-  };
-
-  useEffect(() => {
-    const fetchData = async () => {
-      try {
-        const response = await axios.get(`https://api.coingecko.com/api/v3/coins/${selectedCrypto}/market_chart`, {
-          params: {
-            vs_currency: 'usd',
-            days: 7
-          }
-        });
-
-        const coinChartData = response.data.prices.map(value => ({
-          x: moment(value[0]).format('MMM DD'),
-          y: value[1].toFixed(2)
-        }));
-
-        setCoinChartData(coinChartData);
-        setLoading(false);
-      } catch (error) {
-        console.error('Error fetching crypto data:', error);
-        setLoading(false);
-      }
-    };
-
-    fetchData();
-  }, [selectedCrypto]);
-
-  useEffect(() => {
-    const fetchCryptoData = async () => {
-      try {
-        const response = await axios.get('https://api.coingecko.com/api/v3/coins/markets', {
-          params: {
-            vs_currency: 'usd',
-            order: 'market_cap_desc',
-            per_page: 10,
-            page: 1,
-          },
-        });
-
-        setCryptoData(response.data);
-      } catch (error) {
-        console.error('Error fetching crypto list:', error);
-      }
-    };
-
-    fetchCryptoData();
-  }, []);
-
-  const handleCryptoChange = (e) => {
-    setSelectedCrypto(e.target.value);
-  };
-
-  const handleConversion = () => {
-    const selectedCoin = cryptoData.find(coin => coin.id === selectedCrypto);
-    if (selectedCoin) {
-      setConversionResult((conversionValue / selectedCoin.current_price).toFixed(8));
-    }
-  };
-
-  const data = {
-    labels: coinChartData.map(value => value.x),
-    datasets: [
-      {
-        label: `${selectedCrypto.toUpperCase()} Price`,
-        data: coinChartData.map(value => value.y),
-        fill: true,
-        backgroundColor: 'rgb(32, 64, 25)',
-        borderColor: 'rgb(0, 179, 0)',
-      }
-    ]
-  };
-
-  const options = {
-    responsive: true,
-    maintainAspectRatio: false,
-    scales: {
-      x: {
-        title: {
-          display: true,
-          text: 'Date'
-        }
-      },
-      y: {
-        title: {
-          display: true,
-          text: 'Price (USD)'
-        }
-      }
-    },
-    plugins: {
-      legend: {
-        display: false,
-      }
-    }
-  };
-
-  const selectedCryptoData = cryptoData.find(crypto => crypto.id === selectedCrypto);
-
+function Sparkline({ data, up }) {
+  const series = (data || []).map((v, i) => ({ i, v }));
   return (
-    <div className="bg-black text-white min-h-screen p-8">
-      <h1 className="text-4xl font-bold mb-8">Dashboard</h1>
-      <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
-        <div className="lg:col-span-3 bg-zinc-900 border-zinc-600 border-[1px] p-6 rounded-lg shadow-md">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-2xl font-semibold">{selectedCrypto.toUpperCase()} Price</h2>
-            <div>
-              <label htmlFor="crypto" className="block text-sm">Select Cryptocurrency:</label>
-              <select
-                id="crypto"
-                value={selectedCrypto}
-                onChange={handleCryptoChange}
-                className="bg-zinc-800 border p-2 rounded border-transparent"
-              >
-                {cryptoData.map((crypto) => (
-                  <option key={crypto.id} value={crypto.id}>{crypto.name}</option>
-                ))}
-              </select>
-            </div>
-          </div>
-          {loading ? (
-            <p>Loading...</p>
-          ) : (
-            <div className="h-80">
-              <Line data={data} options={options} />
-            </div>
-          )}
-        </div>
-        <div className="bg-zinc-900 border-zinc-600 border-[1px] p-6 rounded-lg shadow-md">
-          <h2 className="text-xl font-semibold mb-4">Conversion Section</h2>
-          {selectedCryptoData && (
-            <div className="mb-4">
-              <p>{selectedCryptoData.name} ({selectedCryptoData.symbol.toUpperCase()}) is currently priced at ${selectedCryptoData.current_price.toFixed(2)} USD.</p>
-            </div>
-          )}
-          <div className="mb-4">
-            <input
-              type="number"
-              value={conversionValue}
-              onChange={(e) => setConversionValue(e.target.value)}
-              placeholder="Amount in USD"
-              className="bg-zinc-800 border-zinc-600 border p-2 rounded w-full"
-            />
-          </div>
-          <button
-            onClick={handleConversion}
-            className="bg-amber-500 text-white p-2 rounded w-full"
-          >
-            Convert to {selectedCrypto.toUpperCase()}
-          </button>
-          {conversionResult && (
-            <p className="mt-4 text-lg font-semibold">
-              {conversionValue} USD = {conversionResult} {selectedCrypto.toUpperCase()}
-            </p>
-          )}
-        </div>
-      </div>
-      <div className="bg-zinc-900 border-zinc-600 border-[1px] p-6 rounded-lg shadow-md mt-8">
-        <h2 className="text-2xl font-semibold mb-4">Coins</h2>
-        <div className="overflow-x-auto">
-          <table className="min-w-full">
-            <thead>
-              <tr>
-                <th className="py-2 px-4">S no</th>
-                <th className="py-2 px-4">Logo</th>
-                <th className="py-2 px-4">Cryptocurrency</th>
-                <th className="py-2 px-4">Price</th>
-                <th className="py-2 px-4">24h Change</th>
-                <th className="py-2 px-4">Market Cap</th>
-                <th className="py-2 px-4">Sparkline</th>
-              </tr>
-            </thead>
-            <tbody>
-              {cryptoData.map((crypto, index) => (
-                <tr key={crypto.id} className="bg-zinc-800">
-                  <td className="py-2 px-4 border-zinc-600 border-b">{index + 1}</td>
-                  <td className="py-2 px-4 border-zinc-600 border-b">
-                    <img src={crypto.image} alt={crypto.name} className="h-8 w-8" />
-                  </td>
-                  <td className="py-2 px-4 border-zinc-600 border-b">{crypto.name}</td>
-                  <td className="py-2 px-4 border-zinc-600 border-b">${crypto.current_price}</td>
-                  <td className={`py-2 px-4 border-zinc-600 border-b ${crypto.price_change_percentage_24h >= 0 ? 'text-[rgb(0, 179, 0)]' : 'text-red-500'}`}>
-                    {crypto.price_change_percentage_24h.toFixed(2)}%
-                  </td>
-                  <td className="py-2 px-4 border-zinc-600 border-b">${crypto.market_cap}</td>
-                  <td className="px-6 py-4 border-zinc-600 border-b">
-                    <Sparklines data={generateRandomData()} width={100} height={20}>
-                      <SparklinesLine color="#4caf50" />
-                      <SparklinesSpots size={2} style={{ fill: "#4caf50" }} />
-                    </Sparklines>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+    <div className="h-12 w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <AreaChart data={series}>
+          <defs>
+            <linearGradient id={up ? 'up' : 'down'} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={up ? '#34d399' : '#fb7185'} stopOpacity={0.4} />
+              <stop offset="100%" stopColor={up ? '#34d399' : '#fb7185'} stopOpacity={0} />
+            </linearGradient>
+          </defs>
+          <Area type="monotone" dataKey="v" stroke={up ? '#34d399' : '#fb7185'} strokeWidth={1.8} fill={`url(#${up ? 'up' : 'down'})`} />
+        </AreaChart>
+      </ResponsiveContainer>
     </div>
   );
-};
+}
 
-export default CryptoTracker;
+export default function Crypto() {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    api.get('/crypto/portfolio')
+      .then((res) => setData(res.data))
+      .catch((err) => setError(err.message));
+  }, []);
+
+  if (error) return <EmptyState icon="⚠️" title="Couldn't load market data" hint={error} />;
+
+  if (!data) {
+    return (
+      <div className="space-y-6">
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {Array.from({ length: 6 }).map((_, i) => <StatCardSkeleton key={i} />)}
+        </div>
+        <ChartSkeleton />
+      </div>
+    );
+  }
+
+  const allocData = data.allocation.map((a) => ({ name: a.symbol, value: a.value }));
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-extrabold text-white">Crypto</h1>
+          <p className="text-sm text-slate-400 mt-0.5">Portfolio & live-style market</p>
+        </div>
+        <Badge tone={data.source === 'live' ? 'green' : 'amber'}>
+          {data.source === 'live' ? '● Live data' : '● Mock data'}
+        </Badge>
+      </div>
+
+      {/* Portfolio summary + allocation */}
+      <div className="grid lg:grid-cols-3 gap-4">
+        <Card className="lg:col-span-2">
+          <p className="text-xs text-slate-400">Portfolio value</p>
+          <p className="mt-1 text-3xl font-extrabold text-white">{formatCurrency(data.total, 'USD')}</p>
+          <div className="mt-5 grid sm:grid-cols-2 gap-3">
+            {data.allocation.slice(0, 4).map((a, i) => (
+              <div key={a.symbol} className="rounded-xl bg-white/[0.04] p-3 flex items-center justify-between">
+                <span className="flex items-center gap-2 text-sm text-slate-300">
+                  <span className="h-2.5 w-2.5 rounded-full" style={{ background: PIE_COLORS[i % PIE_COLORS.length] }} />
+                  {a.name}
+                </span>
+                <span className="text-sm font-semibold text-white">{a.pct}%</span>
+              </div>
+            ))}
+          </div>
+        </Card>
+        <Card>
+          <p className="text-sm font-bold text-white mb-2">Allocation</p>
+          <div className="h-44">
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie data={allocData} dataKey="value" innerRadius={48} outerRadius={72} paddingAngle={3}>
+                  {allocData.map((_, i) => <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} stroke="none" />)}
+                </Pie>
+                <Tooltip
+                  contentStyle={{ background: '#0f111d', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 12, fontSize: 12 }}
+                  formatter={(v, n) => [formatCurrency(v, 'USD'), n]}
+                />
+              </PieChart>
+            </ResponsiveContainer>
+          </div>
+        </Card>
+      </div>
+
+      {/* Market / watchlist */}
+      <div>
+        <h2 className="text-sm font-bold text-white mb-3">Market & watchlist</h2>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {data.coins.map((c) => {
+            const up = c.change24h >= 0;
+            return (
+              <Card key={c.id} hover>
+                <div className="flex items-start justify-between">
+                  <div>
+                    <p className="text-sm font-bold text-white">{c.name}</p>
+                    <p className="text-xs text-slate-500">{c.symbol}</p>
+                  </div>
+                  <Badge tone={up ? 'green' : 'red'}>
+                    {up ? <FiArrowUpRight className="h-3 w-3" /> : <FiArrowDownRight className="h-3 w-3" />}
+                    {Math.abs(c.change24h)}%
+                  </Badge>
+                </div>
+                <p className="mt-3 text-xl font-extrabold text-white">{formatCurrency(c.price, 'USD')}</p>
+                <Sparkline data={c.sparkline} up={up} />
+                <div className="mt-2 flex items-center justify-between text-xs text-slate-500">
+                  <span>Holdings: {formatNumber(c.holdings)} {c.symbol}</span>
+                  <span className="text-slate-300">{formatCurrency(c.value, 'USD')}</span>
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Risk disclaimer */}
+      <Card className="border-amber-500/20 bg-amber-500/[0.04]">
+        <p className="text-sm font-semibold text-amber-300">Risk disclaimer</p>
+        <p className="mt-1 text-xs text-amber-200/70 leading-relaxed">
+          This is a sandbox demo. Prices and holdings are simulated and do not represent real markets.
+          Crypto assets are volatile; nothing here is financial advice. No real funds are involved.
+        </p>
+      </Card>
+    </div>
+  );
+}

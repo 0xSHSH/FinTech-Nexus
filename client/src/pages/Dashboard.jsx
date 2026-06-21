@@ -1,347 +1,245 @@
-import React, { useEffect, useState } from 'react';
-import Chart from 'chart.js/auto';
-import api from '../utils/api';
-import { FiArrowDown, FiArrowUp } from 'react-icons/fi';
-import { FaUserMd, FaCalendarAlt, FaDollarSign, FaSyringe } from 'react-icons/fa';
-import { Sparklines, SparklinesLine, SparklinesSpots } from 'react-sparklines';
-import QRCode from 'qrcode.react'; 
-import { saveAs } from 'file-saver'; 
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  FiArrowUpRight, FiArrowDownLeft, FiSend, FiDownload, FiPlus, FiTrendingUp,
+} from 'react-icons/fi';
+import {
+  AreaChart, Area, ResponsiveContainer, Tooltip, PieChart, Pie, Cell, XAxis,
+} from 'recharts';
+import api from '../lib/api';
+import { Card, Badge, EmptyState } from '../components/ui';
+import { StatCardSkeleton, ChartSkeleton, ListSkeleton } from '../components/Skeletons';
+import { formatCurrency, formatRelative } from '../lib/format';
 
-const allowedCategories = [
-  'Salary',
-  'Groceries',
-  'Entertainment',
-  'Utilities',
-  'Healthcare',
-  'Miscellaneous'
+const PIE_COLORS = ['#22d3ee', '#3b82f6', '#8b5cf6', '#f472b6', '#34d399', '#fbbf24'];
+
+function StatCard({ label, value, sub, tone }) {
+  return (
+    <Card hover className="animate-fade-up">
+      <p className="text-xs text-slate-400">{label}</p>
+      <p className="mt-1.5 text-2xl font-extrabold text-white">{value}</p>
+      {sub && <div className="mt-2">{sub}</div>}
+    </Card>
+  );
+}
+
+const QUICK = [
+  { to: '/payments', label: 'Send', icon: FiSend },
+  { to: '/payments', label: 'Request', icon: FiDownload },
+  { to: '/transactions', label: 'Add', icon: FiPlus },
+  { to: '/crypto', label: 'Invest', icon: FiTrendingUp },
 ];
 
-
-const Dashboard = () => {
-  const [transactions, setTransactions] = useState([]);
-  const [loading, setLoading] = useState(true);
-
-  const downloadQRCode = (transaction) => {
-    const canvas = document.getElementById(`qr-code-${transaction.id}`);
-    canvas.toBlob((blob) => {
-      saveAs(blob, `transaction-${transaction.id}.png`);
-    });
-  };
-
-  const generateRandomData = () => {
-    const data = [];
-    for (let i = 0; i < 10; i++) {
-      data.push(Math.round(Math.random() * 100));
-    }
-    return data;
-  };
-
-  const groupTransactionsByDate = (transactions) => {
-    const grouped = transactions.reduce((acc, transaction) => {
-      const date = new Date(transaction.timestamp).toLocaleDateString();
-      if (!acc[date]) {
-        acc[date] = { debit: 0, credit: 0 };
-      }
-      if (transaction.transactionType === 'debit') {
-        acc[date].debit += transaction.amount;
-      } else {
-        acc[date].credit += transaction.amount;
-      }
-      return acc;
-    }, {});
-
-    const today = new Date();
-    for (let i = 0; i < 5; i++) {
-      const date = new Date(today);
-      date.setDate(today.getDate() + i);
-      const dateString = date.toLocaleDateString();
-      if (!grouped[dateString]) {
-        grouped[dateString] = { debit: 0, credit: 0 };
-      }
-    }
-
-    return Object.keys(grouped).sort((a, b) => new Date(a) - new Date(b)).map(date => ({
-      date,
-      debit: grouped[date].debit,
-      credit: grouped[date].credit,
-    }));
-  };
+export default function Dashboard() {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    const fetchTransactions = async () => {
-      try {
-        const response = await api.get('/transactions');
-        setTransactions(response.data);
-        setLoading(false);
-        drawCharts(response.data);
-      } catch (error) {
-        console.error('Error fetching transactions:', error);
-        setLoading(false);
-      }
+    let active = true;
+    api
+      .get('/overview')
+      .then((res) => active && setData(res.data))
+      .catch((err) => active && setError(err.message));
+    return () => {
+      active = false;
     };
-
-    fetchTransactions();
   }, []);
 
-  const drawCharts = (data) => {
-    const aggregatedData = groupTransactionsByDate(data);
+  if (error) {
+    return <EmptyState icon="⚠️" title="Couldn't load dashboard" hint={error} />;
+  }
 
-    const debitedData = {
-      labels: aggregatedData.map(entry => entry.date),
-      datasets: [
-        {
-          label: 'Debited Amount',
-          data: aggregatedData.map(entry => entry.debit),
-          backgroundColor: 'rgb(229, 43, 59)', 
-        },
-      ],
-    };
-
-    const creditedData = {
-      labels: aggregatedData.map(entry => entry.date),
-      datasets: [
-        {
-          label: 'Credited Amount',
-          data: aggregatedData.map(entry => entry.credit),
-          backgroundColor: 'rgb(0, 179, 0)', 
-        },
-      ],
-    };
-
-    const ctxDebited = document.getElementById('barChartDebited');
-    if (ctxDebited) {
-      new Chart(ctxDebited, {
-        type: 'bar',
-        data: debitedData,
-        options: {
-          scales: {
-            y: {
-              beginAtZero: true,
-            },
-          },
-        },
-      });
-    }
-
-    const ctxCredited = document.getElementById('barChartCredited');
-    if (ctxCredited) {
-      new Chart(ctxCredited, {
-        type: 'bar',
-        data: creditedData,
-        options: {
-          scales: {
-            y: {
-              beginAtZero: true,
-            },
-          },
-        },
-      });
-    }
-
-    const debitedByCategoryData = {
-      labels: allowedCategories,
-      datasets: [
-        {
-          label: 'Debited Amount',
-          data: allowedCategories.map((category) =>
-            data
-              .filter(
-                (transaction) =>
-                  transaction.transactionType === 'debit' && transaction.category === category
-              )
-              .reduce((acc, curr) => acc + curr.amount, 0)
-          ),
-          borderColor: 'rgb(229, 43, 59)', // Red border for debited
-          backgroundColor: 'rgba(255, 99, 132, 0.2)',
-          fill: true,
-        },
-      ],
-    };
-
-    const creditedByCategoryData = {
-      labels: allowedCategories,
-      datasets: [
-        {
-          label: 'Credited Amount',
-          data: allowedCategories.map((category) =>
-            data
-              .filter(
-                (transaction) =>
-                  transaction.transactionType === 'credit' && transaction.category === category
-              )
-              .reduce((acc, curr) => acc + curr.amount, 0)
-          ),
-          borderColor: 'rgb(0, 179, 0)', // Green border for credited
-          backgroundColor: 'rgba(75, 192, 192, 0.2)',
-          fill: true,
-        },
-      ],
-    };
-
-    const ctxDebitedByCategory = document.getElementById('lineChartDebitedByCategory');
-    if (ctxDebitedByCategory) {
-      new Chart(ctxDebitedByCategory, {
-        type: 'line',
-        data: debitedByCategoryData,
-        options: {
-          scales: {
-            y: {
-              beginAtZero: true,
-            },
-          },
-        },
-      });
-    }
-
-    const ctxCreditedByCategory = document.getElementById('lineChartCreditedByCategory');
-    if (ctxCreditedByCategory) {
-      new Chart(ctxCreditedByCategory, {
-        type: 'line',
-        data: creditedByCategoryData,
-        options: {
-          scales: {
-            y: {
-              beginAtZero: true,
-            },
-          },
-        },
-      });
-    }
-  };
-
-  const getArrowIcon = (transactionType) => {
-    return transactionType === 'debit' ? (
-      <FiArrowDown className="text-red-500" />
-    ) : (
-      <FiArrowUp className="text-green-500" />
+  if (!data) {
+    return (
+      <div className="space-y-6">
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {Array.from({ length: 4 }).map((_, i) => <StatCardSkeleton key={i} />)}
+        </div>
+        <div className="grid lg:grid-cols-3 gap-4">
+          <div className="lg:col-span-2"><ChartSkeleton /></div>
+          <ListSkeleton rows={5} />
+        </div>
+      </div>
     );
-  };
+  }
 
-  const totalWarpMoney = '$25000'; // Example total warp money
-  const totalCredit = '$15000'; // Example total credit
-  const totalDebit = '$10000'; // Example total debit
-  const salary = '$5000';
-
+  const { currency } = data;
+  const spendData = data.spending.slice(0, 6).map((s) => ({ name: s.category, value: s.amount }));
+  const cryptoSpark = (data.crypto.coins[0]?.sparkline || []).map((v, i) => ({ i, v }));
 
   return (
-    <div className="text-white flex flex-col bg-black justify-center items-center mt-4">
-      {/* <Navbar/> */}
-      <div className="flex justify-center gap-8 w-full max-w-8xl mb-8">
-  <div className="bg-zinc-800 p-4 w-[350px] rounded-lg shadow-lg border-green-500 border-2">
-    <h3 className="text-xl font-bold text-zinc flex items-center mb-2">
-      Total Wrapped Money
-    </h3>
-    <p className="text-3xl text-green-500">{totalWarpMoney}</p>
-    <p className="text-green-200">2600% than Last Month</p>
-  </div>
-  <div className="bg-zinc-800 p-4 w-[350px] rounded-lg shadow-lg border-green-500 border-2">
-    <h3 className="text-xl font-bold text-zinc flex items-center mb-2">
-      Total Credited Money
-    </h3>
-    <p className="text-3xl text-green-500">{totalCredit}</p>
-    <p className="text-green-200">1200% Last Month</p>
-  </div>
-  <div className="bg-zinc-800 p-4 w-[350px] rounded-lg shadow-lg border-green-500 border-2">
-    <h3 className="text-xl font-bold text-zinc flex items-center mb-2">
-      Total Debited Money
-    </h3>
-    <p className="text-3xl text-red-500">{totalDebit}</p>
-    <p className="text-red-200">800% Last Month</p>
-  </div>
-  <div className="bg-zinc-800 p-4 w-[350px] rounded-lg shadow-lg border-green-500 border-2">
-    <h3 className="text-xl font-bold text-zinc flex items-center mb-2">
-      Total Salary
-    </h3>
-    <p className="text-3xl text-green-500">{salary}</p>
-    <p className="text-green-200">100% Last Month</p>
-  </div>
-</div>
-
-
-      <div className="flex flex-col w-[1500px] mb-8">
-        <div className="flex justify-between  mb-8">
-          <div className="bg-zinc-800 p-6 rounded-lg w-[740px] shadow-lg h-96">
-            <h3 className="text-xl font-bold mb-4 text-white  flex items-center">Debited Amounts Over Time</h3>
-            <canvas id="barChartDebited"></canvas>
-          </div>
-          <div className="bg-zinc-800 p-6 rounded-lg shadow-lg w-[740px] h-96">
-            <h3 className="text-xl font-bold mb-4 text-white flex items-center">Credited Amounts Over Time</h3>
-            <canvas id="barChartCredited"></canvas>
-          </div>
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-extrabold text-white">Dashboard</h1>
+          <p className="text-sm text-slate-400 mt-0.5">Your unified financial overview</p>
         </div>
-        <div className="flex justify-between">
-          <div className="bg-zinc-800 p-6 rounded-lg  w-[740px] shadow-lg h-96">
-            <h3 className="text-xl font-bold mb-4 text-white flex items-center">Debited Amounts by Category</h3>
-            <canvas id="lineChartDebitedByCategory"></canvas>
-          </div>
-          <div className="bg-zinc-800 p-6 rounded-lg shadow-lg  w-[740px] h-96">
-            <h3 className="text-xl font-bold mb-4 text-white flex items-center">Credited Amounts by Category</h3>
-            <canvas id="lineChartCreditedByCategory"></canvas>
-          </div>
+        <div className="flex gap-2">
+          {QUICK.map(({ to, label, icon: Icon }) => (
+            <Link key={label} to={to} className="btn-ghost !px-3" title={label}>
+              <Icon className="h-4 w-4" /> <span className="hidden sm:inline">{label}</span>
+            </Link>
+          ))}
         </div>
       </div>
 
-      <h2 className="text-2xl font-bold mb-4">Transactions</h2>
-      <div className="overflow-x-auto w-[1500px]">
-        <table className="w-full bg-zinc-900 rounded-lg overflow-hidden">
-          <thead className="bg-zinc-800">
-            <tr className="text-left text-white">
-              <th className="px-6 py-3 text-lg font-bold uppercase border-b border-zinc-700">Description of the Payment</th>
-              <th className="px-6 py-3 text-lg font-bold uppercase border-b border-zinc-700">Amount</th>
-              <th className="px-6 py-3 text-lg font-bold uppercase border-b border-zinc-700">Category</th>
-              <th className="px-6 py-3 text-lg font-bold uppercase border-b border-zinc-700">Date</th>
-              <th className="px-6 py-3 text-lg font-bold uppercase border-b border-zinc-700">Graph Status</th>
-              <th className="px-6 py-3 text-lg font-bold uppercase border-b border-zinc-700">QR Code</th>
-              <th className="px-6 py-3 text-lg font-bold uppercase border-b border-zinc-700">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td colSpan="7" className="text-center py-6">
-                  Loading transactions...
-                </td>
-              </tr>
-            ) : (
-              transactions.map((transaction) => (
-                <tr key={transaction.id} className="text-white hover:bg-zinc-800">
-                  <td className="px-6 py-6 border-gray-700 flex items-center">
-                    {getArrowIcon(transaction.transactionType)}
-                    <span className="ml-2">{transaction.description}</span>
-                  </td>
-                  <td className="px-6 py-4 border-gray-700">{transaction.amount}</td>
-                  <td className="px-6 py-4 border-gray-700">{transaction.category}</td>
-                  <td className="px-6 py-4 border-gray-700">
-                    {new Date(transaction.timestamp).toLocaleDateString()}
-                  </td>
-                  <td className="px-6 py-4 border-gray-700">
-                    <Sparklines data={generateRandomData()} width={100} height={15}>
-                      <SparklinesLine color={transaction.transactionType === 'debit' ? '#e53935' : '#4caf50'} />
-                      <SparklinesSpots style={{ fill: transaction.transactionType === 'debit' ? '#e53935' : '#4caf50' }} />
-                    </Sparklines>
-                  </td>
-                  <td className="px-6 py-4 border-gray-700">
-                    <QRCode id={`qr-code-${transaction.id}`} value={JSON.stringify(transaction)} size={64} />
-                  </td>
-                  <td className="px-6 py-4 border-gray-700 flex flex-col items-center">
-                    <button
-                      className="mb-2 border-[1px] border-green-500 hover:border-green-600 text-white py-2 px-4 rounded-md"
-                      onClick={() => downloadQRCode(transaction)}
-                    >
-                      Download QR
-                    </button>
-
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+      {/* Stat cards */}
+      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatCard
+          label="Net worth"
+          value={formatCurrency(data.netWorth, currency)}
+          sub={<Badge tone="green">Fiat + Crypto</Badge>}
+        />
+        <StatCard
+          label="Income"
+          value={formatCurrency(data.income, currency)}
+          sub={<span className="text-xs text-emerald-400 flex items-center gap-1"><FiArrowDownLeft /> Credited</span>}
+        />
+        <StatCard
+          label="Expenses"
+          value={formatCurrency(data.expense, currency)}
+          sub={<span className="text-xs text-rose-400 flex items-center gap-1"><FiArrowUpRight /> Debited</span>}
+        />
+        <StatCard
+          label="Savings rate"
+          value={`${data.savingsRate}%`}
+          sub={<Badge tone={data.savingsRate >= 0 ? 'cyan' : 'red'}>This period</Badge>}
+        />
       </div>
 
+      {/* Charts row */}
+      <div className="grid lg:grid-cols-3 gap-4">
+        {/* Crypto trend */}
+        <Card className="lg:col-span-2">
+          <div className="flex items-center justify-between mb-2">
+            <div>
+              <p className="text-sm font-bold text-white">{data.crypto.coins[0]?.name || 'Bitcoin'} trend</p>
+              <p className="text-xs text-slate-500">24h price movement (demo data)</p>
+            </div>
+            <p className="text-lg font-bold text-white">
+              {formatCurrency(data.crypto.coins[0]?.price || 0, 'USD')}
+            </p>
+          </div>
+          <div className="h-56">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={cryptoSpark} margin={{ top: 10, right: 0, left: 0, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="area" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#22d3ee" stopOpacity={0.5} />
+                    <stop offset="100%" stopColor="#22d3ee" stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <XAxis dataKey="i" hide />
+                <Tooltip
+                  contentStyle={{ background: '#0f111d', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 12, fontSize: 12 }}
+                  labelStyle={{ display: 'none' }}
+                  formatter={(v) => [formatCurrency(v, 'USD'), 'Price']}
+                />
+                <Area type="monotone" dataKey="v" stroke="#22d3ee" strokeWidth={2} fill="url(#area)" />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </Card>
 
+        {/* Spending categories */}
+        <Card>
+          <p className="text-sm font-bold text-white mb-2">Spending by category</p>
+          {spendData.length === 0 ? (
+            <EmptyState icon="📊" title="No spending yet" hint="Add a transaction to see insights." />
+          ) : (
+            <>
+              <div className="h-40">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie data={spendData} dataKey="value" innerRadius={45} outerRadius={70} paddingAngle={3}>
+                      {spendData.map((_, i) => (
+                        <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} stroke="none" />
+                      ))}
+                    </Pie>
+                    <Tooltip
+                      contentStyle={{ background: '#0f111d', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 12, fontSize: 12 }}
+                      formatter={(v, n) => [formatCurrency(v, currency), n]}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+              <div className="mt-3 space-y-1.5">
+                {spendData.slice(0, 4).map((s, i) => (
+                  <div key={s.name} className="flex items-center justify-between text-xs">
+                    <span className="flex items-center gap-2 text-slate-400">
+                      <span className="h-2 w-2 rounded-full" style={{ background: PIE_COLORS[i % PIE_COLORS.length] }} />
+                      {s.name}
+                    </span>
+                    <span className="text-slate-200 font-medium">{formatCurrency(s.value, currency)}</span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </Card>
+      </div>
+
+      {/* Bottom row */}
+      <div className="grid lg:grid-cols-3 gap-4">
+        {/* Recent transactions */}
+        <Card className="lg:col-span-2">
+          <div className="flex items-center justify-between mb-3">
+            <p className="text-sm font-bold text-white">Recent transactions</p>
+            <Link to="/transactions" className="text-xs text-accent-cyan hover:underline">View all</Link>
+          </div>
+          {data.recentTransactions.length === 0 ? (
+            <EmptyState icon="🧾" title="No transactions yet" />
+          ) : (
+            <div className="divide-y divide-white/5">
+              {data.recentTransactions.map((t) => {
+                const credit = t.transactionType === 'credit';
+                return (
+                  <div key={t._id} className="flex items-center gap-3 py-3">
+                    <div className={`h-9 w-9 rounded-xl grid place-items-center ${credit ? 'bg-emerald-500/15 text-emerald-400' : 'bg-rose-500/15 text-rose-400'}`}>
+                      {credit ? <FiArrowDownLeft /> : <FiArrowUpRight />}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium text-slate-200">{t.description || t.category}</p>
+                      <p className="text-xs text-slate-500">{t.category} · {formatRelative(t.timestamp)}</p>
+                    </div>
+                    <p className={`text-sm font-semibold ${credit ? 'text-emerald-400' : 'text-slate-200'}`}>
+                      {credit ? '+' : '−'}{formatCurrency(t.amount, t.currency || currency)}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </Card>
+
+        {/* Crypto + bank previews */}
+        <div className="space-y-4">
+          <Card>
+            <div className="flex items-center justify-between mb-3">
+              <p className="text-sm font-bold text-white">Portfolio</p>
+              <Link to="/crypto" className="text-xs text-accent-cyan hover:underline">Details</Link>
+            </div>
+            <p className="text-2xl font-extrabold text-white">{formatCurrency(data.cryptoValue, 'USD')}</p>
+            <div className="mt-3 space-y-2">
+              {data.crypto.allocation.slice(0, 3).map((a, i) => (
+                <div key={a.symbol} className="flex items-center justify-between text-xs">
+                  <span className="text-slate-400">{a.symbol}</span>
+                  <span className="text-slate-200">{a.pct}%</span>
+                </div>
+              ))}
+            </div>
+          </Card>
+
+          {data.bank && (
+            <Card>
+              <p className="text-sm font-bold text-white mb-1">{data.bank.bankName}</p>
+              <p className="text-xs text-slate-500">{data.bank.accountNumberMasked}</p>
+              <p className="mt-3 text-xl font-bold text-white">{formatCurrency(data.bank.amount, currency)}</p>
+              <Link to="/kyc" className="mt-3 inline-block text-xs text-accent-cyan hover:underline">Manage account</Link>
+            </Card>
+          )}
+        </div>
+      </div>
     </div>
   );
-};
-
-export default Dashboard;
+}

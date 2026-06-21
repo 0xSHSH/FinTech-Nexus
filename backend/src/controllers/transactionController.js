@@ -1,72 +1,51 @@
-import Transaction from '../models/Transaction.js';
+import { transactions } from '../data/repo.js';
+import { CATEGORIES } from '../models/index.js';
+import { requireFields, validateAmount, HttpError } from '../middleware/validate.js';
 
-export const addTransaction = async (req, res) => {
-  try {
-    const { amount, currency, category, description, transactionType } = req.body;
+export async function addTransaction(req, res) {
+  const { category, transactionType, description, currency } = req.body;
+  requireFields(req.body, ['amount', 'category', 'transactionType']);
 
-    const newTransaction = new Transaction({
-      userId: req.user.id,
-      amount,
-      currency,
-      category,
-      description,
-      transactionType,
-    });
-
-    const transaction = await newTransaction.save();
-    res.json(transaction);
-  } catch (err) {
-    console.error(err.message);
-    res.status(500).send('Server error');
+  const amount = validateAmount(req.body.amount);
+  if (!CATEGORIES.includes(category)) {
+    throw new HttpError(400, `Invalid category. Allowed: ${CATEGORIES.join(', ')}.`);
   }
-};
-
-export const getTransactions = async (req, res) => {
-  try {
-    const transactions = await Transaction.find({ userId: req.user.id }).sort({ timestamp: -1 });
-    res.json(transactions);
-  } catch (err) {
-    console.error(err.message);
-    res.status(500).send('Server error');
+  if (!['debit', 'credit'].includes(transactionType)) {
+    throw new HttpError(400, "transactionType must be 'debit' or 'credit'.");
   }
-};
 
-export const getIncome = async (req, res) => {
-  const { month } = req.params;
-  const startDate = new Date(month);
-  const endDate = new Date(month);
-  endDate.setMonth(endDate.getMonth() + 1);
+  const tx = await transactions.create({
+    userId: req.userId,
+    amount,
+    currency: currency || req.user.preferredCurrency || 'USD',
+    category,
+    description: description || '',
+    transactionType,
+    timestamp: new Date(),
+  });
 
-  try {
-    const income = await Transaction.aggregate([
-      { $match: { userId: mongoose.Types.ObjectId(req.user.id), transactionType: 'credit', timestamp: { $gte: startDate, $lt: endDate } } },
-      { $group: { _id: null, totalIncome: { $sum: "$amount" } } }
-    ]);
+  res.status(201).json({ transaction: tx });
+}
 
-    res.status(200).json(income);
-  } catch (err) {
-    console.error(err.message);
-    res.status(500).send('Server error');
-  }
-};
+export async function getTransactions(req, res) {
+  const { type, category, search } = req.query;
+  const rows = await transactions.listByUser(req.userId, { type, category, search });
 
-export const deleteTransaction = async (req, res) => {
-  const transactionId = req.params.id;
+  const summary = rows.reduce(
+    (acc, t) => {
+      if (t.transactionType === 'credit') acc.income += t.amount;
+      else acc.expense += t.amount;
+      return acc;
+    },
+    { income: 0, expense: 0 }
+  );
+  summary.net = summary.income - summary.expense;
 
-  try {
-    // Find the transaction by ID and ensure it belongs to the current user
-    const transaction = await Transaction.findOneAndDelete({
-      _id: transactionId,
-      userId: req.user.id, // Assuming req.user.id is available from authentication middleware
-    });
+  res.json({ transactions: rows, summary, count: rows.length });
+}
 
-    if (!transaction) {
-      return res.status(404).json({ msg: 'Transaction not found' });
-    }
-
-    res.json({ msg: 'Transaction deleted successfully' });
-  } catch (err) {
-    console.error(err.message);
-    res.status(500).send('Server error');
-  }
-};
+export async function deleteTransaction(req, res) {
+  const ok = await transactions.deleteById(req.params.id, req.userId);
+  if (!ok) throw new HttpError(404, 'Transaction not found.');
+  res.json({ message: 'Transaction deleted.' });
+}

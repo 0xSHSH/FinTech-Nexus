@@ -1,135 +1,66 @@
 import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
-import User from '../models/User.js';
-import { jwtSecret } from '../config.js';
+import { users } from '../data/repo.js';
+import { signToken } from '../middleware/auth.js';
+import { requireFields, validateEmail, validatePassword, HttpError } from '../middleware/validate.js';
 
-export const register = async (req, res) => {
-  const { email, password, name } = req.body;
+const publicUser = (u) => ({
+  id: u._id,
+  name: u.name,
+  email: u.email,
+  preferredCurrency: u.preferredCurrency,
+  mobile: u.mobile,
+  address: u.address,
+  upiId: u.upiId,
+  metamaskId: u.metamaskId,
+  kyc: u.kyc,
+  createdAt: u.createdAt,
+});
 
-  try {
-    let user = await User.findOne({ email });
-    if (user) {
-      return res.status(400).json({ message: 'User already exists' });
-    }
+export async function register(req, res) {
+  const { name, email, password } = req.body;
+  requireFields(req.body, ['email', 'password']);
+  validateEmail(email);
+  validatePassword(password);
 
-    user = new User({
-      email,
-      password,
-      name,
-    });
+  const existing = await users.findByEmailWithPassword(email);
+  if (existing) throw new HttpError(409, 'An account with this email already exists.');
 
-    const salt = await bcrypt.genSalt(10);
-    user.password = await bcrypt.hash(password, salt);
+  const hash = await bcrypt.hash(password, 10);
+  const user = await users.create({
+    name: name || email.split('@')[0],
+    email: String(email).toLowerCase(),
+    password: hash,
+    preferredCurrency: 'USD',
+  });
 
-    await user.save();
-
-    const payload = {
-      user: {
-        id: user.id,
-      },
-    };
-
-    jwt.sign(payload, jwtSecret, { expiresIn: '1d' }, (err, token) => {
-      if (err) throw err;
-      res.json({ token });
-    });
-  } catch (err) {
-    console.error(err.message);
-    res.status(500).send('Server error');
-  }
-};
-
-// user login
-export const login = async (req, res) => {
-  const { email, password } = req.body;
-
-  try {
-    let user = await User.findOne({ email });
-    if (!user) {
-      return res.status(400).json({ message: 'Invalid Credentials' });
-    }
-
-    const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch) {
-      return res.status(400).json({ message: 'Invalid Credentials' });
-    }
-
-    const payload = {
-      user: {
-        id: user.id,
-      },
-    };
-
-    jwt.sign(payload, jwtSecret, { expiresIn: '1h' }, (err, token) => {
-      if (err) throw err;
-      console.log(token);
-      res.json({ token });
-    });
-  } catch (err) {
-    console.error(err.message);
-    res.status(500).send('Server error');
-  }
-};
-
-// upis linkings
-export const linking = async(req, res)=>{
-  try {
-    const { email, upi, metamask } = req.body;
-    const user = await User.findOne({email});
-    if(!user){
-      return res.status(400).json({ message: 'Invalid Credentials' });
-    }
-
-    const updatedUser = await User.findOneAndUpdate(
-      { email },
-      {
-        $set: {
-          upiId: upi,
-          metamaskId: metamask,
-        },
-      },
-      { new: true } 
-    );
-
-    if (!updatedUser) {
-      return res.status(500).json({ message: 'Failed to update user' });
-    }
-    return res.status(200).json({ message: 'Links updated successfully', user: updatedUser });
-
-  } catch (error) {
-    return res.status(400).json({message: 'server updating error.'});
-  }
+  const token = signToken(user._id);
+  res.status(201).json({ token, user: publicUser(user) });
 }
 
-// update use details
-export const update = async(req, res)=>{
-  try {
-    const {name, email, mob, age, dob, address, status} = req.body;
-    const user = await User.findOne({email});
-    if(!user){
-      return res.status(400).json({message:"Invalid credentials"});
-    }
+export async function login(req, res) {
+  const { email, password } = req.body;
+  requireFields(req.body, ['email', 'password']);
 
-    const updateUser = await User.findOneAndUpdate(
-      {email},
-      {
-        $set:{
-          name, 
-          mobile:mob, 
-          age, 
-          dob, 
-          address, 
-          status,
-        },
-      },
-      {new: true}
-    )
-    if (!updateUser) {
-      return res.status(500).json({ message: 'Failed to update user' });
-    }
-    return res.status(200).json({ message: 'updated successfully', user: updateUser });
+  const user = await users.findByEmailWithPassword(email);
+  if (!user) throw new HttpError(401, 'Invalid email or password.');
 
-  } catch (error) {
-    return res.status(400).json({message: 'server updating error.'});
+  const ok = await bcrypt.compare(password, user.password);
+  if (!ok) throw new HttpError(401, 'Invalid email or password.');
+
+  const token = signToken(user._id);
+  res.json({ token, user: publicUser(user) });
+}
+
+export async function me(req, res) {
+  res.json({ user: publicUser(req.user) });
+}
+
+export async function updateProfile(req, res) {
+  const allowed = ['name', 'mobile', 'address', 'preferredCurrency', 'upiId', 'metamaskId'];
+  const patch = {};
+  for (const key of allowed) {
+    if (req.body[key] !== undefined) patch[key] = req.body[key];
   }
+  const updated = await users.updateById(req.userId, patch);
+  res.json({ user: publicUser(updated) });
 }

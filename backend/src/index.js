@@ -1,32 +1,30 @@
-import express from 'express';
-import cors from 'cors';
-import authRoutes from './routes/auth.js';
-import transactionRoutes from './routes/transactions.js';
-import { connectDB } from './database/config.js'; 
-import bankRoutes from './routes/BankRoutes.js';
-import { config } from 'dotenv';
-import bankRoutes from './routes/bank.js';
-import moneyTransferRoutes from './routes/moneyTransferRoutes.js';
-import FLRoutes from './routes/flashLoan.js';
+import { env } from './config/env.js';
+import { connectDB } from './config/db.js';
+import { seedDemo } from './data/store.js';
+import { createApp } from './app.js';
 
+async function bootstrap() {
+  const mongoReady = await connectDB();
 
-config({
-  path:'./.env',
-})
-const app = express();
-connectDB();
+  // Seed the in-memory demo store only when no database is connected.
+  if (!mongoReady) await seedDemo();
 
-app.use(cors());
-app.use(express.json());
+  const app = createApp();
 
-app.use('/api/auth', authRoutes);
-app.use('/api/transactions', transactionRoutes);
-app.use('/api/bank', bankRoutes);
-app.use('/api/money-transfer', moneyTransferRoutes);
-app.use('/loan', FLRoutes);
+  app.listen(env.port, () => {
+    console.log(`\n  FinTech Nexus API running on http://localhost:${env.port}`);
+    console.log(`  Mode: ${mongoReady ? 'MongoDB' : 'in-memory DEMO'}`);
+    console.log(`  Health: http://localhost:${env.port}/health`);
+    if (!mongoReady) console.log('  Demo login: demo@fintechnexus.app / demo1234\n');
+  });
+}
 
+bootstrap().catch((err) => {
+  console.error('[fatal] Failed to start server:', err);
+  process.exit(1);
+});
 
-const PORT = 5550;
-app.listen(PORT, () => {
-  console.log(`Server started on port ${PORT}`);
+// Don't let an unhandled rejection take the whole process down silently.
+process.on('unhandledRejection', (reason) => {
+  console.error('[unhandledRejection]', reason);
 });
