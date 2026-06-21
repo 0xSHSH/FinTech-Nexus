@@ -20,8 +20,8 @@
 
 | Surface  | URL |
 |----------|-----|
-| Frontend | `https://<your-app>.vercel.app` _(add after deploy)_ |
-| Backend  | `https://<your-api>.onrender.com/health` _(add after deploy)_ |
+| Frontend | `https://fin-tech-nexus.vercel.app/` |
+| Backend  | `https://fintech-nexus-backend.onrender.com/` |
 
 **Demo login:** `demo@fintechnexus.app` / `demo1234`
 
