@@ -96,7 +96,7 @@ FinTech-Nexus/
 
 ```bash
 # 1. Clone
-git clone https://github.com/<you>/FinTech-Nexus.git
+git clone https://github.com/0xSHSH/FinTech-Nexus.git
 cd FinTech-Nexus
 
 # 2. Backend
